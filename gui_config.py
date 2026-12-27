@@ -6,6 +6,7 @@ from tkinter import ttk,filedialog, messagebox
 import config
 from logger import logger  # logger 是 get_logger() 返回的 logging.Logger 实例
 import logging
+from i18n import LANGUAGES, load_language, save_language, language_name, translate
 
 
 CONFIG_FILE = "config.json"
@@ -356,17 +357,28 @@ def load_window_geometry():
     return None
 
 def launch_config_window():
+    while _launch_config_window():
+        pass
+
+
+def _launch_config_window():
+    language = load_language()
+    tr = lambda text: translate(text, language)
+    reopen = False
     load_config_from_file()
 
     root = tk.Tk()
-    root.title("钓鱼脚本v1.0.6")
+    root.title(tr('钓鱼脚本v1.0.6'))
     root.configure(bg="#f0f0f0")  # 设置窗口背景色为浅灰
 
     geometry = load_window_geometry()
     if geometry:
         root.geometry(geometry)
     else:
-        root.geometry("610x895+663+52")  # 略微增加宽度以改善布局
+        root.geometry("950x895+100+50" if language != "zh-CN" else "610x895+663+52")  # 略微增加宽度以改善布局
+
+    if language != "zh-CN":
+        root.minsize(950, 720)
 
     def on_close():
         save_config_to_file()
@@ -376,7 +388,7 @@ def launch_config_window():
     root.protocol("WM_DELETE_WINDOW", on_close)
 
     style = ttk.Style()
-    style.theme_use('vista')  # 使用 'clam' 主题，更现代美观
+    style.theme_use("vista" if "vista" in style.theme_names() else "clam")  # 使用 'clam' 主题，更现代美观
     style.configure("Small.TButton", font=("Microsoft YaHei", 8), padding=2)
     style.configure("TLabel", font=("Microsoft YaHei", 8), foreground="#333")
     style.configure("TButton", font=("Microsoft YaHei", 8), padding=2)
@@ -385,6 +397,37 @@ def launch_config_window():
     style.configure("TCombobox", font=("Microsoft YaHei", 8))
     style.configure("TLabelframe", font=("Microsoft YaHei", 8, "bold"), foreground="#007bff")  # 蓝色标题
     style.configure("TLabelframe.Label", font=("Microsoft YaHei", 8, "bold"), foreground="#007bff")
+
+    # A separate preference keeps exported gameplay configurations unchanged.
+    language_row = ttk.Frame(root, padding=(10, 6))
+    language_row.pack(fill="x")
+    ttk.Label(language_row, text=tr("界面语言")).pack(side="left")
+    language_var = tk.StringVar(value=language_name(language))
+    language_combo = ttk.Combobox(language_row, state="readonly",
+                                  values=list(LANGUAGES), textvariable=language_var, width=22)
+    language_combo.pack(side="left", padx=6)
+
+    def change_language():
+        nonlocal reopen
+        selected = LANGUAGES.get(language_var.get(), language)
+        if selected == language:
+            return
+        if not config.program_stopped or config.program_starting or config._stopping:
+            messagebox.showinfo(tr("提示"), tr("请先停止程序再更改语言。"))
+            language_var.set(language_name(language))
+            return
+        try:
+            save_language(selected)
+            save_config_to_file()
+            save_window_geometry(root.geometry())
+        except OSError as error:
+            messagebox.showerror(tr("错误"), str(error))
+            return
+        reopen = True
+        logger.removeHandler(gui_handler)
+        root.destroy()
+
+    ttk.Button(language_row, text=tr("应用语言"), command=change_language).pack(side="left")
 
     # 使用 Notebook 来组织不同部分，提高美观性和可导航性
     notebook = ttk.Notebook(root)
@@ -412,7 +455,7 @@ def launch_config_window():
         label=ttk.Label(parent, text=label)
         label.grid(row=row, column=0, sticky="w", pady=2, padx=2)
         var = tk.StringVar(value=str(default))
-        combo = ttk.Combobox(parent, values=values, textvariable=var, width=19, state="readonly",font=("Microsoft YaHei", 8) )
+        combo = ttk.Combobox(parent, values=values, textvariable=var, width=38 if language != "zh-CN" else 19, state="readonly",font=("Microsoft YaHei", 8) )
         combo.grid(row=row, column=1, sticky="w", padx=2)
         def trace_func(*args):
             update_func(var.get())
@@ -516,7 +559,7 @@ def launch_config_window():
         lure_map_var.set(get_lure_map_text(config.lure_map))
 
         # 更新海图搬砖配置
-        selected_pit.set("自定义")
+        selected_pit.set(tr('自定义'))
         for k, v in predefined_pits.items():
             if not config.auto_change_pit and config.destination == (v[0], v[1]) and config.dist == v[2]:
                 selected_pit.set(k)
@@ -579,9 +622,9 @@ def launch_config_window():
     def save_config():
         global CONFIG_FILE
         file_path = filedialog.asksaveasfilename(
-            title="保存配置文件",
+            title=tr('保存配置文件'),
             defaultextension=".json",
-            filetypes=[("JSON 文件", "*.json")],
+            filetypes=[(tr('JSON 文件'), "*.json")],
             initialfile=os.path.basename(CONFIG_FILE)
         )
         if not file_path:
@@ -590,10 +633,10 @@ def launch_config_window():
             CONFIG_FILE = file_path
             save_config_to_file()
             CONFIG_FILE = "config.json" 
-            messagebox.showinfo("提示", f"配置已保存到 {file_path}")
-            config_file_label.config(text=f"当前配置文件: {file_path}")
+            messagebox.showinfo(tr('提示'), f"{tr('配置已保存到 ')}{file_path}")
+            config_file_label.config(text=f"{tr('当前配置文件: ')}{file_path}")
         except Exception as e:
-            messagebox.showerror("错误", f"保存配置失败: {e}")
+            messagebox.showerror(tr('错误'), f"{tr('保存配置失败: ')}{e}")
 
     LAST_PATH_FILE = "last_config_path.txt"
 
@@ -620,8 +663,8 @@ def launch_config_window():
         initial_file = os.path.basename(last_file) if last_file else ""
 
         file_path = filedialog.askopenfilename(
-            title="读取配置文件",
-            filetypes=[("JSON 文件", "*.json")],
+            title=tr('读取配置文件'),
+            filetypes=[(tr('JSON 文件'), "*.json")],
             initialdir=initial_dir,
             initialfile=initial_file
         )
@@ -646,72 +689,72 @@ def launch_config_window():
             refresh_ui()
 
             # 更新 UI
-            messagebox.showinfo("提示", f"已经读取配置 {file_path} ")
-            config_file_label.config(text=f"当前配置文件: {file_path}")
+            messagebox.showinfo(tr('提示'), f"{tr('已经读取配置 ')}{file_path} ")
+            config_file_label.config(text=f"{tr('当前配置文件: ')}{file_path}")
 
         except Exception as e:
-            messagebox.showerror("错误", f"读取配置失败: {e}")
+            messagebox.showerror(tr('错误'), f"{tr('读取配置失败: ')}{e}")
 
 
 
     # 新增 Tab 1: 首页配置
     tab_home = ttk.Frame(notebook)
-    notebook.add(tab_home, text="首页")
+    notebook.add(tab_home, text=tr('首页'))
 
-    frame_home = ttk.LabelFrame(tab_home, text="基础设置", padding=10)
+    frame_home = ttk.LabelFrame(tab_home, text=tr('基础设置'), padding=10)
     frame_home.pack(fill="x", padx=5, pady=5)
 
     row = 0
 
-    mode_type_map = {"手竿": 1, "水底和路亚": 2, "海图": 3, "自动连点": 4}
+    mode_type_map = {tr('手竿'): 1, tr('水底和路亚'): 2, tr('海图'): 3, tr('自动连点'): 4}
     def get_mode_type_text(val):
         for k, v in mode_type_map.items():
             if v == val:
                 return k
-        return "手竿"
+        return tr('手竿')
 
     selected_mode_type, selected_mode_type_combo, row = create_labeled_combobox(
         frame_home,
-        "模式类型",
+        tr('模式类型'),
         list(mode_type_map.keys()),
         get_mode_type_text(config.mode_type),
         lambda v: setattr(config, "mode_type", mode_type_map.get(v, 1)),
         row
     )
 
-    start_hotkey_var, start_hotkey_entry, row = create_labeled_entry(frame_home, "启动热键", config.START_HOTKEY, lambda v: setattr(config, "START_HOTKEY", v), row)
-    stop_hotkey_var, stop_hotkey_entry, row = create_labeled_entry(frame_home, "停止热键", config.STOP_HOTKEY, lambda v: setattr(config, "STOP_HOTKEY", v), row)
-    stamina_var, stamina_entry, row = create_labeled_entry(frame_home, "体力键", config.stamina_btn, lambda v: setattr(config, "stamina_btn", int(v) if v.isdigit() else config.stamina_btn), row)
-    hunger_var, hunger_entry, row = create_labeled_entry(frame_home, "饥饿键", config.hunger_btn, lambda v: setattr(config, "hunger_btn", int(v) if v.isdigit() else config.hunger_btn), row)
-    max_cast_line_meters_var, max_cast_line_meters_entry, row = create_labeled_entry(frame_home, "出线米数小退", config.max_cast_line_meters, lambda v: setattr(config, "max_cast_line_meters", int(v) if v.isdigit() else config.max_cast_line_meters), row)
+    start_hotkey_var, start_hotkey_entry, row = create_labeled_entry(frame_home, tr('启动热键'), config.START_HOTKEY, lambda v: setattr(config, "START_HOTKEY", v), row)
+    stop_hotkey_var, stop_hotkey_entry, row = create_labeled_entry(frame_home, tr('停止热键'), config.STOP_HOTKEY, lambda v: setattr(config, "STOP_HOTKEY", v), row)
+    stamina_var, stamina_entry, row = create_labeled_entry(frame_home, tr('体力键'), config.stamina_btn, lambda v: setattr(config, "stamina_btn", int(v) if v.isdigit() else config.stamina_btn), row)
+    hunger_var, hunger_entry, row = create_labeled_entry(frame_home, tr('饥饿键'), config.hunger_btn, lambda v: setattr(config, "hunger_btn", int(v) if v.isdigit() else config.hunger_btn), row)
+    max_cast_line_meters_var, max_cast_line_meters_entry, row = create_labeled_entry(frame_home, tr('出线米数小退'), config.max_cast_line_meters, lambda v: setattr(config, "max_cast_line_meters", int(v) if v.isdigit() else config.max_cast_line_meters), row)
     rest_interval_hours_var, rest_interval_hours_entry, row = create_labeled_entry(
     frame_home,
-    "多久休息一次(h)",
+    tr('多久休息一次(h)'),
     config.rest_interval_hours,
     lambda v: setattr(config, "rest_interval_hours", float(v) if v.replace('.', '', 1).isdigit() else config.rest_interval_hours),
     row
     )
     rest_duration_minutes_var, rest_duration_minutes_entry, row = create_labeled_entry(
     frame_home,
-    "一次休息多久(min)",
+    tr('一次休息多久(min)'),
     config.rest_duration_minutes,
     lambda v: setattr(config, "rest_duration_minutes", float(v) if v.replace('.', '', 1).isdigit() else config.rest_duration_minutes),
     row
     )
     
-    frame_fishing_other = ttk.LabelFrame(tab_home, text="其他设置", padding=10)
+    frame_fishing_other = ttk.LabelFrame(tab_home, text=tr('其他设置'), padding=10)
     frame_fishing_other.pack(fill="x", padx=5, pady=5)
 
-    game_mode_map = {"Steam端": 1, "独立端": 2}
+    game_mode_map = {tr('Steam端'): 1, tr('独立端'): 2}
     def get_game_mode_text(val):
         for k, v in game_mode_map.items():
             if v == val:
                 return k
-        return "Steam端"
+        return tr('Steam端')
 
     selected_game_mode, selected_game_mode_combo, row = create_labeled_combobox(
         frame_fishing_other,
-        "游戏平台",
+        tr('游戏平台'),
         list(game_mode_map.keys()),
         get_game_mode_text(config.game_mode),
         lambda v: setattr(config, "game_mode", game_mode_map.get(v, 1)),
@@ -720,48 +763,48 @@ def launch_config_window():
 
     # Steam 路径（禁用输入）
     steam_var = tk.StringVar(value=config.steam_path)
-    ttk.Label(frame_fishing_other, text="Steam路径").grid(row=row, column=0, sticky="w", pady=2, padx=2)
+    ttk.Label(frame_fishing_other, text=tr('Steam路径')).grid(row=row, column=0, sticky="w", pady=2, padx=2)
     steam_entry = ttk.Entry(frame_fishing_other, textvariable=steam_var, width=40, state="readonly")
     steam_entry.grid(row=row, column=1, sticky="w", padx=2)
     def select_steam_path():
         path = filedialog.askopenfilename(
-            title="选择 Steam 可执行文件",
-            filetypes=[("可执行文件", "*.exe"), ("所有文件", "*.*")]
+            title=tr('选择 Steam 可执行文件'),
+            filetypes=[(tr('可执行文件'), "*.exe"), (tr('所有文件'), "*.*")]
         )
         if path:
             normalized_path = os.path.normpath(path)  # 转换为 Windows 风格路径
             steam_var.set(normalized_path)
             config.steam_path = normalized_path
             save_config_to_file()
-    ttk.Button(frame_fishing_other, text="选择文件", command=select_steam_path, style="Small.TButton").grid(row=row, column=2, sticky="w", padx=2)
+    ttk.Button(frame_fishing_other, text=tr('选择文件'), command=select_steam_path, style="Small.TButton").grid(row=row, column=2, sticky="w", padx=2)
     row += 1
 
     # 独立端路径（禁用输入）
     standalone_var = tk.StringVar(value=config.standalone_path)
-    ttk.Label(frame_fishing_other, text="独立端路径").grid(row=row, column=0, sticky="w", pady=2, padx=2)
+    ttk.Label(frame_fishing_other, text=tr('独立端路径')).grid(row=row, column=0, sticky="w", pady=2, padx=2)
     standalone_entry = ttk.Entry(frame_fishing_other, textvariable=standalone_var, width=40, state="readonly")
     standalone_entry.grid(row=row, column=1, sticky="w", padx=2)
     def select_standalone_path():
         path = filedialog.askopenfilename(
-            title="选择独立端可执行文件",
-            filetypes=[("可执行文件", "*.exe"), ("所有文件", "*.*")]
+            title=tr('选择独立端可执行文件'),
+            filetypes=[(tr('可执行文件'), "*.exe"), (tr('所有文件'), "*.*")]
         )
         if path:
             normalized_path = os.path.normpath(path)  # 转换为 Windows 风格路径
             standalone_var.set(normalized_path)
             config.standalone_path = normalized_path
             save_config_to_file()
-    ttk.Button(frame_fishing_other, text="选择文件", command=select_standalone_path, style="Small.TButton").grid(row=row, column=2, sticky="w", padx=2)
+    ttk.Button(frame_fishing_other, text=tr('选择文件'), command=select_standalone_path, style="Small.TButton").grid(row=row, column=2, sticky="w", padx=2)
     row += 1
 
     # 保存/读取按钮行
     btn_frame = ttk.Frame(frame_fishing_other)
     btn_frame.grid(row=row, column=0, columnspan=2, pady=5, sticky="w")
 
-    btn_save = ttk.Button(btn_frame, text="保存配置", command=save_config)
+    btn_save = ttk.Button(btn_frame, text=tr('保存配置'), command=save_config)
     btn_save.pack(side="left", padx=5)
 
-    btn_load = ttk.Button(btn_frame, text="读取配置", command=load_config)
+    btn_load = ttk.Button(btn_frame, text=tr('读取配置'), command=load_config)
     btn_load.pack(side="left", padx=5)
 
     row += 1
@@ -769,7 +812,7 @@ def launch_config_window():
     # 文件名标签
     config_file_label = ttk.Label(
         frame_fishing_other,
-        text=f"当前配置文件: {get_last_open_file() or os.path.abspath(CONFIG_FILE)}",
+        text=f"{tr('当前配置文件: ')}{get_last_open_file() or os.path.abspath(CONFIG_FILE)}",
     )
     config_file_label.grid(row=row, column=0, columnspan=2, pady=5, sticky="w")
 
@@ -792,140 +835,140 @@ def launch_config_window():
     
 
     tab_hand = ttk.Frame(notebook)
-    notebook.add(tab_hand, text="手竿")
+    notebook.add(tab_hand, text=tr('手竿'))
 
-    frame_fishing_hand = ttk.LabelFrame(tab_hand, text="手竿参数", padding=10)
+    frame_fishing_hand = ttk.LabelFrame(tab_hand, text=tr('手竿参数'), padding=10)
     frame_fishing_hand.pack(fill="both", padx=5, pady=5)
 
     row = 0
 
     hand_rod_fishing_mode_map = {
-        "全天手竿-自动卖鱼-换点": 1,
-        "仅手竿": 2,
+        tr('全天手竿-自动卖鱼-换点'): 1,
+        tr('仅手竿'): 2,
     }
     def get_hand_rod_fishing_mode_text(val):
         for k, v in hand_rod_fishing_mode_map.items():
             if v == val:
                 return k
-        return "仅手竿"
+        return tr('仅手竿')
 
     hand_rod_fishing_mode_var, hand_rod_fishing_mode_combo, row = create_labeled_combobox(
         frame_fishing_hand,
-        "手竿的钓鱼模式",
+        tr('手竿的钓鱼模式'),
         list(hand_rod_fishing_mode_map.keys()),
         get_hand_rod_fishing_mode_text(config.hand_rod_fishing_mode),
         lambda v: [setattr(config, "hand_rod_fishing_mode", hand_rod_fishing_mode_map.get(v, 0)), save_config_to_file(), update_fields_state()],
         row,
-        tooltip_text="全天手竿-自动卖鱼-换点：全天使用手竿钓鱼，自动卖鱼并换点\n仅手竿：只有手竿钓鱼功能"
+        tooltip_text=tr('全天手竿-自动卖鱼-换点：全天使用手竿钓鱼，自动卖鱼并换点\n仅手竿：只有手竿钓鱼功能')
     )
 
     water_status_map = {
-        "静水": 1,
-        "流水": 2,
+        tr('静水'): 1,
+        tr('流水'): 2,
     }
     def get_water_status_text(val):
         for k, v in water_status_map.items():
             if v == val:
                 return k
-        return "静水"
+        return tr('静水')
 
     water_status_var, water_status_combo, row = create_labeled_combobox(
         frame_fishing_hand,
-        "水面状态",
+        tr('水面状态'),
         list(water_status_map.keys()),
         get_water_status_text(config.water_status),
         lambda v: [setattr(config, "water_status", water_status_map.get(v, 0)), save_config_to_file()],
         row,
-        tooltip_text="静水：视角不会转动\n流水：视角会从左往右转动"
+        tooltip_text=tr('静水：视角不会转动\n流水：视角会从左往右转动')
     )
 
     # 手竿参数
     hand_rod_power_var, hand_rod_power_entry, row = create_labeled_entry(
         frame_fishing_hand,
-        "手竿力度",
+        tr('手竿力度'),
         config.hand_rod_power,
         lambda v: setattr(config, "hand_rod_power", int(v) if v.isdigit() else config.hand_rod_power),
         row,
-        tooltip_text="手竿抛竿力度，大于等于100为全力抛竿"
+        tooltip_text=tr('手竿抛竿力度，大于等于100为全力抛竿')
     )
     drifting_total_duration_var, drifting_total_duration_entry, row = create_labeled_entry(
         frame_fishing_hand,
-        "转动视角时间(s)",
+        tr('转动视角时间(s)'),
         config.drifting_total_duration,
         lambda v: setattr(config, "drifting_total_duration", int(v) if v.isdigit() else config.drifting_total_duration),
         row,
-        tooltip_text="漂流状态下多久转动一次视角"
+        tooltip_text=tr('漂流状态下多久转动一次视角')
     )
     hand_rod_main_line_name_var, hand_rod_main_line_name_entry, row = create_labeled_entry(
         frame_fishing_hand,
-        "手竿主线名称",
+        tr('手竿主线名称'),
         config.hand_rod_main_line_name,
         lambda v: setattr(config, "hand_rod_main_line_name", v),
         row,
-        tooltip_text="断线后自动更换，留空则不更换"
+        tooltip_text=tr('断线后自动更换，留空则不更换')
     )
     hand_rod_float_name_var, hand_rod_float_name_entry, row = create_labeled_entry(
         frame_fishing_hand,
-        "手竿浮漂名称",
+        tr('手竿浮漂名称'),
         config.hand_rod_float_name,
         lambda v: setattr(config, "hand_rod_float_name", v),
         row,
-        tooltip_text="断线后自动更换，留空则不更换"
+        tooltip_text=tr('断线后自动更换，留空则不更换')
     )
     hand_rod_sink_name_var, hand_rod_sink_name_entry, row = create_labeled_entry(
         frame_fishing_hand,
-        "手竿沉子名称",
+        tr('手竿沉子名称'),
         config.hand_rod_sink_name,
         lambda v: setattr(config, "hand_rod_sink_name", v),
         row,
-        tooltip_text="断线后自动更换，留空则不更换"
+        tooltip_text=tr('断线后自动更换，留空则不更换')
     )
     hand_rod_leader_line_name_var, hand_rod_leader_line_name_entry, row = create_labeled_entry(
         frame_fishing_hand,
-        "手竿引线名称",
+        tr('手竿引线名称'),
         config.hand_rod_leader_line_name,
         lambda v: setattr(config, "hand_rod_leader_line_name", v),
         row,
-        tooltip_text="断线后自动更换，留空则不更换"
+        tooltip_text=tr('断线后自动更换，留空则不更换')
     )
     hand_rod_hook_name_var, hand_rod_hook_name_entry, row = create_labeled_entry(
         frame_fishing_hand,
-        "手竿钩子名称",
+        tr('手竿钩子名称'),
         config.hand_rod_hook_name,
         lambda v: setattr(config, "hand_rod_hook_name", v),
         row,
-        tooltip_text="断线后自动更换，留空则不更换"
+        tooltip_text=tr('断线后自动更换，留空则不更换')
     )
     hand_rod_bait_name1_var, hand_rod_bait_name1_entry, row = create_labeled_entry(
         frame_fishing_hand,
-        "手竿饵料名称1",
+        tr('手竿饵料名称1'),
         config.hand_rod_bait_name1,
         lambda v: setattr(config, "hand_rod_bait_name1", v),
         row,
-        tooltip_text="断线后自动更换，留空则不更换"
+        tooltip_text=tr('断线后自动更换，留空则不更换')
     )
     hand_rod_bait_name2_var, hand_rod_bait_name2_entry, row = create_labeled_entry(
         frame_fishing_hand,
-        "手竿饵料名称2",
+        tr('手竿饵料名称2'),
         config.hand_rod_bait_name2,
         lambda v: setattr(config, "hand_rod_bait_name2", v),
         row,
-        tooltip_text="断线后自动更换，留空则不更换"
+        tooltip_text=tr('断线后自动更换，留空则不更换')
     )
     
     hand_rod_fishing_map_map = {
-        "惟有诺克河钓雅罗鱼": 1,
-        "北顿钓黑海": 2,
+        tr('惟有诺克河钓雅罗鱼'): 1,
+        tr('北顿钓黑海'): 2,
     }
     def get_hand_rod_fishing_map_text(val):
         for k, v in hand_rod_fishing_map_map.items():
             if v == val:
                 return k
-        return "北顿钓黑海"
+        return tr('北顿钓黑海')
 
     hand_rod_fishing_map_var, hand_rod_fishing_map_combo, row = create_labeled_combobox(
         frame_fishing_hand,
-        "全天手竿的地图",
+        tr('全天手竿的地图'),
         list(hand_rod_fishing_map_map.keys()),
         get_hand_rod_fishing_map_text(config.hand_rod_fishing_map),
         lambda v: [setattr(config, "hand_rod_fishing_map", hand_rod_fishing_map_map.get(v, 0)), save_config_to_file(), update_fields_state()],
@@ -966,7 +1009,7 @@ def launch_config_window():
         weiyounuoke_hand_id_selectors.clear()
 
         if not config.weiyounuoke_hand_points:
-            ttk.Label(weiyounuoke_hand_container, text="暂无唯有诺克河点位配置").grid(row=0, column=0, sticky="w")
+            ttk.Label(weiyounuoke_hand_container, text=tr('暂无唯有诺克河点位配置')).grid(row=0, column=0, sticky="w")
             return
 
         row_frame = None
@@ -979,7 +1022,7 @@ def launch_config_window():
             group_frame.grid(column=idx % 3, row=0, sticky="w", padx=0)
 
             # 点位编号下拉框
-            ttk.Label(group_frame, text="点位编号").grid(row=0, column=0, sticky="w", pady=2, padx=2)
+            ttk.Label(group_frame, text=tr('点位编号')).grid(row=0, column=0, sticky="w", pady=2, padx=2)
             point_var = tk.StringVar(value=point['point_id'])
             point_selector = ttk.Combobox(
                 group_frame,
@@ -996,7 +1039,7 @@ def launch_config_window():
             # 删除按钮
             ttk.Button(
                 group_frame,
-                text="删除",
+                text=tr('删除'),
                 style="Small.TButton",
                 command=lambda i=idx: [config.weiyounuoke_hand_points.pop(i), save_config_to_file(), render_weiyounuoke_hand_points(), update_weiyounuoke_hand_add_button_state()]
             ).grid(row=1, column=0, columnspan=2, pady=2)
@@ -1012,13 +1055,13 @@ def launch_config_window():
                     render_weiyounuoke_hand_points()
                     break
             else:
-                logger.warning("无可用点位可添加")
+                logger.warning(tr('无可用点位可添加'))
         else:
-            logger.warning("已达到最大点位数量（3个）")
+            logger.warning(tr('已达到最大点位数量（3个）'))
 
     weiyounuoke_hand_add_button = ttk.Button(
         frame_fishing_hand,
-        text="添加唯有诺克河点位",
+        text=tr('添加唯有诺克河点位'),
         style="Small.TButton",
         command=lambda: [add_weiyounuoke_hand_point(), update_weiyounuoke_hand_add_button_state()]
     )
@@ -1070,7 +1113,7 @@ def launch_config_window():
         beidun_hand_id_selectors.clear()
 
         if not config.beidun_hand_points:
-            ttk.Label(beidun_hand_container, text="暂无北顿点位配置").grid(row=0, column=0, sticky="w")
+            ttk.Label(beidun_hand_container, text=tr('暂无北顿点位配置')).grid(row=0, column=0, sticky="w")
             return
 
         row_frame = None
@@ -1083,7 +1126,7 @@ def launch_config_window():
             group_frame.grid(column=idx % 3, row=0, sticky="w", padx=0)
 
             # 点位编号下拉框
-            ttk.Label(group_frame, text="点位编号").grid(row=0, column=0, sticky="w", pady=2, padx=2)
+            ttk.Label(group_frame, text=tr('点位编号')).grid(row=0, column=0, sticky="w", pady=2, padx=2)
             point_var = tk.StringVar(value=point['point_id'])
             point_selector = ttk.Combobox(
                 group_frame,
@@ -1100,7 +1143,7 @@ def launch_config_window():
             # 删除按钮
             ttk.Button(
                 group_frame,
-                text="删除",
+                text=tr('删除'),
                 style="Small.TButton",
                 command=lambda i=idx: [config.beidun_hand_points.pop(i), save_config_to_file(), render_beidun_hand_points(), update_beidun_hand_add_button_state()]
             ).grid(row=1, column=0, columnspan=2, pady=2)
@@ -1115,13 +1158,13 @@ def launch_config_window():
                     render_beidun_hand_points()
                     break
             else:
-                logger.warning("无可用点位可添加")
+                logger.warning(tr('无可用点位可添加'))
         else:
-            logger.warning("已达到最大点位数量（3个）")
+            logger.warning(tr('已达到最大点位数量（3个）'))
 
     beidun_hand_add_button = ttk.Button(
         frame_fishing_hand,
-        text="添加北顿手点位",
+        text=tr('添加北顿手点位'),
         style="Small.TButton",
         command=lambda: [add_beidun_hand_point(), update_beidun_hand_add_button_state()]
     )
@@ -1144,29 +1187,29 @@ def launch_config_window():
 
     # Tab 2: 水底和路亚钓鱼参数
     tab_fishing_params = ttk.Frame(notebook)
-    notebook.add(tab_fishing_params, text="水底和路亚")
+    notebook.add(tab_fishing_params, text=tr('水底和路亚'))
 
-    frame_fishing_params = ttk.LabelFrame(tab_fishing_params, text="模式", padding=5)
+    frame_fishing_params = ttk.LabelFrame(tab_fishing_params, text=tr('模式'), padding=5)
     frame_fishing_params.pack(fill="x", padx=5, pady=5)
 
     row = 0
 
     auto_mode_map = {
-        "全天水底-换点-卖鱼": 0,
-        "全天路亚-换点-卖鱼": 1,
-        "白天路亚，晚上水底-换点-卖鱼": 2,
-        "仅水底": 3,
-        "仅路亚": 4
+        tr('全天水底-换点-卖鱼'): 0,
+        tr('全天路亚-换点-卖鱼'): 1,
+        tr('白天路亚，晚上水底-换点-卖鱼'): 2,
+        tr('仅水底'): 3,
+        tr('仅路亚'): 4
     }
     def get_auto_mode_text(val):
         for k, v in auto_mode_map.items():
             if v == val:
                 return k
-        return "仅水底"
+        return tr('仅水底')
 
     auto_mode_var, auto_mode_combo, row = create_labeled_combobox(
         frame_fishing_params,
-        "自动模式",
+        tr('自动模式'),
         list(auto_mode_map.keys()),
         get_auto_mode_text(config.auto_mode),
         lambda v: [setattr(config, "auto_mode", auto_mode_map.get(v, 3)), save_config_to_file(), update_fields_state()],
@@ -1178,7 +1221,7 @@ def launch_config_window():
     checkbox_container.grid(row=row, column=0, columnspan=2, sticky="w", pady=2)
 
     is_rainbow_line_var = tk.BooleanVar(value=getattr(config, "is_rainbow_line", False))
-    cb1 = ttk.Checkbutton(checkbox_container, text="是否为彩虹线", variable=is_rainbow_line_var)
+    cb1 = ttk.Checkbutton(checkbox_container, text=tr('是否为彩虹线'), variable=is_rainbow_line_var)
     cb1.pack(side="left", padx=2)
     def trace_func1(*args):
         setattr(config, "is_rainbow_line", bool(is_rainbow_line_var.get()))
@@ -1186,7 +1229,7 @@ def launch_config_window():
     is_rainbow_line_var.trace_add("write", trace_func1)
 
     keep_underperforming_fish_var = tk.BooleanVar(value=getattr(config, "keep_underperforming_fish", False))
-    cb2 = ttk.Checkbutton(checkbox_container, text="是否保留不达标的鱼", variable=keep_underperforming_fish_var)
+    cb2 = ttk.Checkbutton(checkbox_container, text=tr('是否保留不达标的鱼'), variable=keep_underperforming_fish_var)
     cb2.pack(side="left", padx=2)
     def trace_func2(*args):
         setattr(config, "keep_underperforming_fish", bool(keep_underperforming_fish_var.get()))
@@ -1203,7 +1246,7 @@ def launch_config_window():
     # chum_the_water_var.trace_add("write", trace_func4)
 
     is_dig_bait_var = tk.BooleanVar(value=getattr(config, "is_dig_bait", False))
-    cb2 = ttk.Checkbutton(checkbox_container, text="是否挖饵", variable=is_dig_bait_var)
+    cb2 = ttk.Checkbutton(checkbox_container, text=tr('是否挖饵'), variable=is_dig_bait_var)
     cb2.pack(side="left", padx=2)
     def trace_func4(*args):
         setattr(config, "is_dig_bait", bool(is_dig_bait_var.get()))
@@ -1211,7 +1254,7 @@ def launch_config_window():
     is_dig_bait_var.trace_add("write", trace_func4)
     
     is_cut_fish_bottom_lure_var = tk.BooleanVar(value=getattr(config, "is_cut_fish_bottom_lure", False))
-    cb3 = ttk.Checkbutton(checkbox_container, text="是否切鱼肉", variable=is_cut_fish_bottom_lure_var)
+    cb3 = ttk.Checkbutton(checkbox_container, text=tr('是否切鱼肉'), variable=is_cut_fish_bottom_lure_var)
     cb3.pack(side="left", padx=2)
     def trace_func3(*args):
         setattr(config, "is_cut_fish_bottom_lure", bool(is_cut_fish_bottom_lure_var.get()))
@@ -1220,14 +1263,14 @@ def launch_config_window():
 
     row += 1
 
-    frame_fishing_params_bottom = ttk.LabelFrame(tab_fishing_params, text="水底", padding=5)
+    frame_fishing_params_bottom = ttk.LabelFrame(tab_fishing_params, text=tr('水底'), padding=5)
     frame_fishing_params_bottom.pack(fill="x", padx=5, pady=5)
 
     row = 0
 
     bottom_reel_speed_var, bottom_reel_speed_entry, row = create_labeled_entry(
         frame_fishing_params_bottom,
-        "水底轮子收线速度",
+        tr('水底轮子收线速度'),
         config.bottom_reel_speed,
         lambda v: setattr(config, "bottom_reel_speed", int(v) if v.isdigit() else config.bottom_reel_speed),
         row
@@ -1235,7 +1278,7 @@ def launch_config_window():
 
     bottom_reel_friction_var, bottom_reel_friction_entry, row = create_labeled_entry(
         frame_fishing_params_bottom,
-        "水底轮子摩擦力",
+        tr('水底轮子摩擦力'),
         config.bottom_reel_friction,
         lambda v: setattr(config, "bottom_reel_friction", int(v) if v.isdigit() else config.bottom_reel_friction),
         row
@@ -1243,7 +1286,7 @@ def launch_config_window():
 
     put_down_rod_key_var, put_down_rod_key_entry, row = create_labeled_entry(
         frame_fishing_params_bottom,
-        "放下竿子按键",
+        tr('放下竿子按键'),
         config.put_down_rod_key,
         lambda v: setattr(config, "put_down_rod_key", v),
         row
@@ -1251,44 +1294,44 @@ def launch_config_window():
 
     only_bottom_meters_var, only_bottom_meters_entry, row = create_labeled_entry(
         frame_fishing_params_bottom,
-        "仅水底模式卡米数",
+        tr('仅水底模式卡米数'),
         config.only_bottom_meters,
         lambda v: setattr(config, "only_bottom_meters", int(v) if v.isdigit() else config.only_bottom_meters),
         row,
-        tooltip_text="会影响仅水底模式的抛竿力度"
+        tooltip_text=tr('会影响仅水底模式的抛竿力度')
     )
 
     bottom_wait_time_var, bottom_wait_time_entry, row = create_labeled_entry(
         frame_fishing_params_bottom,
-        "每轮拿竿间隔(s)",
+        tr('每轮拿竿间隔(s)'),
         config.bottom_wait_time,
         lambda v: setattr(config, "bottom_wait_time", int(v) if v.isdigit() else config.bottom_wait_time),
         row,
-        tooltip_text="依次拿起三根杆子后为一轮，每轮间隔的时间"
+        tooltip_text=tr('依次拿起三根杆子后为一轮，每轮间隔的时间')
     )
 
     dig_bait_tool_name_var, dig_bait_tool_name_entry, row = create_labeled_entry(
         frame_fishing_params_bottom,
-        "挖饵的工具名称",
+        tr('挖饵的工具名称'),
         config.dig_bait_tool_name,
         lambda v: setattr(config, "dig_bait_tool_name", v),
         row,
-        tooltip_text="挖饵的铲子名称"
+        tooltip_text=tr('挖饵的铲子名称')
     )
 
 
       # bottom_map_options = {"旧奥斯特罗格湖": 0, "琥珀湖": 1, "铜湖": 2}
-    bottom_map_options = {"旧奥斯特罗格湖": 0,"琥珀湖": 1,"阿赫图巴河": 2,"铜湖":3,"惟有诺克河-梅花鲈":4}
+    bottom_map_options = {tr('旧奥斯特罗格湖'): 0,tr('琥珀湖'): 1,tr('阿赫图巴河'): 2,tr('铜湖'):3,tr('惟有诺克河-梅花鲈'):4}
 
     def get_bottom_map_text(val):
         for k, v in bottom_map_options.items():
             if v == val:
                 return k
-        return "旧奥斯特罗格湖"
+        return tr('旧奥斯特罗格湖')
 
     bottom_map_var, bottom_map_combo, row = create_labeled_combobox(
         frame_fishing_params_bottom,
-        "水底地图",
+        tr('水底地图'),
         list(bottom_map_options.keys()),
         get_bottom_map_text(config.bottom_map),
         lambda v: [setattr(config, "bottom_map", bottom_map_options.get(v, 0)), save_config_to_file(), update_fields_state()],
@@ -1345,7 +1388,7 @@ def launch_config_window():
 
         # 如果没有点位，显示提示信息
         if not config.tonghu_points:
-            ttk.Label(tonghu_container, text="暂无铜湖点位配置").grid(row=0, column=0, sticky="w")
+            ttk.Label(tonghu_container, text=tr('暂无铜湖点位配置')).grid(row=0, column=0, sticky="w")
             return
 
         # 渲染现有点位
@@ -1359,7 +1402,7 @@ def launch_config_window():
             group_frame.grid(column=idx % 3, row=0, sticky="w", pady=0, padx=0)
 
             # 点位编号下拉框
-            ttk.Label(group_frame, text="点位编号").grid(row=0, column=0, sticky="w", pady=2, padx=2)
+            ttk.Label(group_frame, text=tr('点位编号')).grid(row=0, column=0, sticky="w", pady=2, padx=2)
             point_var = tk.StringVar(value=point['point_id'])
             point_selector = ttk.Combobox(
                 group_frame,
@@ -1376,7 +1419,7 @@ def launch_config_window():
             # 窝子名称
             _, entry, _ = create_labeled_entry(
                 group_frame,
-                f"窝子名称",
+                f"{tr('窝子名称')}",
                 point["name"],
                 lambda v, i=idx: [save_name(i, v), save_config_to_file()],
                 1
@@ -1388,7 +1431,7 @@ def launch_config_window():
             for j in range(4):
                 _, bait_entry, _ = create_labeled_entry(
                     group_frame,
-                    f"饵料 {j+1}" if j!=3 else "PVA",
+                    f"{tr('饵料 ')}{j + 1}" if j!=3 else "PVA",
                     point["baits"][j],
                     lambda v, i=idx, j=j: [save_bait(i, j, v), save_config_to_file()],
                     j + 2
@@ -1399,7 +1442,7 @@ def launch_config_window():
             # 卡米数
             _, meters_entry, _ = create_labeled_entry(
                 group_frame,
-                f"卡米数",
+                f"{tr('卡米数')}",
                 point["meters"],
                 lambda v, i=idx: [save_meters(i, v), save_config_to_file()],
                 6
@@ -1410,7 +1453,7 @@ def launch_config_window():
             # 删除按钮
             ttk.Button(
                 group_frame,
-                text="删除",
+                text=tr('删除'),
                 style="Small.TButton",  
                 command=lambda i=idx: [config.tonghu_points.pop(i), save_config_to_file(), render_tonghu_points(),update_add_button_state()]
             ).grid(row=7, column=0, columnspan=2, pady=2)
@@ -1427,14 +1470,14 @@ def launch_config_window():
                     render_tonghu_points()
                     break
             else:
-                logger.warning("无可用点位可添加")
+                logger.warning(tr('无可用点位可添加'))
         else:
-            logger.warning("已达到最大点位数量（4个）")
+            logger.warning(tr('已达到最大点位数量（4个）'))
 
     
     tonghu_add_button = ttk.Button(
         frame_fishing_params_bottom,
-        text="添加铜壶点位",
+        text=tr('添加铜壶点位'),
         style="Small.TButton",
         command=lambda: [add_tonghu_point(), update_add_button_state()]
     )
@@ -1492,7 +1535,7 @@ def launch_config_window():
         laoao_id_selectors.clear()
 
         if not config.laoao_points:
-            ttk.Label(laoao_container, text="暂无旧奥斯特罗格湖点位配置").grid(row=0, column=0, sticky="w")
+            ttk.Label(laoao_container, text=tr('暂无旧奥斯特罗格湖点位配置')).grid(row=0, column=0, sticky="w")
             return
 
         row_frame = None
@@ -1505,7 +1548,7 @@ def launch_config_window():
             group_frame.grid(column=idx % 3, row=0, sticky="w", padx=0)
 
             # 点位编号下拉框
-            ttk.Label(group_frame, text="点位编号").grid(row=0, column=0, sticky="w", pady=2, padx=2)
+            ttk.Label(group_frame, text=tr('点位编号')).grid(row=0, column=0, sticky="w", pady=2, padx=2)
             point_var = tk.StringVar(value=point['point_id'])
             point_selector = ttk.Combobox(
                 group_frame,
@@ -1522,7 +1565,7 @@ def launch_config_window():
             # 窝子名称
             _,entry, _ = create_labeled_entry(
                 group_frame,
-                f"窝子名称",
+                f"{tr('窝子名称')}",
                 point["name"],
                 lambda v, i=idx: [save_laoao_name(i, v), save_config_to_file()],
                 1
@@ -1533,7 +1576,7 @@ def launch_config_window():
             # 卡米数
             _,meters_entry, _ = create_labeled_entry(
                 group_frame,
-                f"卡米数",
+                f"{tr('卡米数')}",
                 point["meters"],
                 lambda v, i=idx: [save_laoao_meters(i, v), save_config_to_file()],
                 2
@@ -1544,7 +1587,7 @@ def launch_config_window():
             # 删除按钮
             ttk.Button(
                 group_frame,
-                text="删除",
+                text=tr('删除'),
                 style="Small.TButton",
                 command=lambda i=idx: [config.laoao_points.pop(i), save_config_to_file(), render_laoao_points(), update_laoao_add_button_state()]
             ).grid(row=3, column=0, columnspan=2, pady=2)
@@ -1560,13 +1603,13 @@ def launch_config_window():
                     render_laoao_points()
                     break
             else:
-                logger.warning("无可用点位可添加")
+                logger.warning(tr('无可用点位可添加'))
         else:
-            logger.warning("已达到最大点位数量（3个）")
+            logger.warning(tr('已达到最大点位数量（3个）'))
 
     laoao_add_button = ttk.Button(
         frame_fishing_params_bottom,
-        text="添加旧奥点位",
+        text=tr('添加旧奥点位'),
         style="Small.TButton",
         command=lambda: [add_laoao_point(), update_laoao_add_button_state()]
     )
@@ -1625,7 +1668,7 @@ def launch_config_window():
         hupo_id_selectors.clear()
 
         if not config.hupo_points:
-            ttk.Label(hupo_container, text="暂无琥珀湖点位配置").grid(row=0, column=0, sticky="w")
+            ttk.Label(hupo_container, text=tr('暂无琥珀湖点位配置')).grid(row=0, column=0, sticky="w")
             return
 
         row_frame = None
@@ -1638,7 +1681,7 @@ def launch_config_window():
             group_frame.grid(column=idx % 3, row=0, sticky="w", padx=0)
 
             # 点位编号下拉框
-            ttk.Label(group_frame, text="点位编号").grid(row=0, column=0, sticky="w", pady=2, padx=2)
+            ttk.Label(group_frame, text=tr('点位编号')).grid(row=0, column=0, sticky="w", pady=2, padx=2)
             point_var = tk.StringVar(value=point['point_id'])
             point_selector = ttk.Combobox(
                 group_frame,
@@ -1655,7 +1698,7 @@ def launch_config_window():
             # 窝子名称
             _,entry, _ = create_labeled_entry(
                 group_frame,
-                f"窝子名称",
+                f"{tr('窝子名称')}",
                 point["name"],
                 lambda v, i=idx: [save_hupo_name(i, v), save_config_to_file()],
                 1
@@ -1667,7 +1710,7 @@ def launch_config_window():
             for j in range(4):
                 _,bait_entry, _ = create_labeled_entry(
                     group_frame,
-                    f"饵料 {j+1}" if j != 3 else "PVA",
+                    f"{tr('饵料 ')}{j + 1}" if j != 3 else "PVA",
                     point["baits"][j],
                     lambda v, i=idx, j=j: [save_hupo_bait(i, j, v), save_config_to_file()],
                     j + 2
@@ -1678,7 +1721,7 @@ def launch_config_window():
             # 卡米数
             _,meters_entry, _ = create_labeled_entry(
                 group_frame,
-                f"卡米数",
+                f"{tr('卡米数')}",
                 point["meters"],
                 lambda v, i=idx: [save_hupo_meters(i, v), save_config_to_file()],
                 6
@@ -1689,7 +1732,7 @@ def launch_config_window():
             # 删除按钮
             ttk.Button(
                 group_frame,
-                text="删除",
+                text=tr('删除'),
                 style="Small.TButton",
                 command=lambda i=idx: [config.hupo_points.pop(i), save_config_to_file(), render_hupo_points(), update_hupo_add_button_state()]
             ).grid(row=7, column=0, columnspan=2, pady=2)
@@ -1704,13 +1747,13 @@ def launch_config_window():
                     render_hupo_points()
                     break
             else:
-                logger.warning("无可用点位可添加")
+                logger.warning(tr('无可用点位可添加'))
         else:
-            logger.warning("已达到最大点位数量（3个）")
+            logger.warning(tr('已达到最大点位数量（3个）'))
 
     hupo_add_button = ttk.Button(
         frame_fishing_params_bottom,
-        text="添加琥珀湖点位",
+        text=tr('添加琥珀湖点位'),
         style="Small.TButton",
         command=lambda: [add_hupo_point(), update_hupo_add_button_state()]
     )
@@ -1769,7 +1812,7 @@ def launch_config_window():
         ahetubahe_id_selectors.clear()
 
         if not config.ahetubahe_points:
-            ttk.Label(ahetubahe_container, text="暂无阿赫图巴河点位配置").grid(row=0, column=0, sticky="w")
+            ttk.Label(ahetubahe_container, text=tr('暂无阿赫图巴河点位配置')).grid(row=0, column=0, sticky="w")
             return
 
         row_frame = None
@@ -1782,7 +1825,7 @@ def launch_config_window():
             group_frame.grid(column=idx % 3, row=0, sticky="w", padx=0)
 
             # 点位编号下拉框
-            ttk.Label(group_frame, text="点位编号").grid(row=0, column=0, sticky="w", pady=2, padx=2)
+            ttk.Label(group_frame, text=tr('点位编号')).grid(row=0, column=0, sticky="w", pady=2, padx=2)
             point_var = tk.StringVar(value=point['point_id'])
             point_selector = ttk.Combobox(
                 group_frame,
@@ -1799,7 +1842,7 @@ def launch_config_window():
             # 窝子名称
             _,entry, _ = create_labeled_entry(
                 group_frame,
-                f"窝子名称",
+                f"{tr('窝子名称')}",
                 point["name"],
                 lambda v, i=idx: [save_ahetubahe_name(i, v), save_config_to_file()],
                 1
@@ -1811,7 +1854,7 @@ def launch_config_window():
             for j in range(4):
                 _,bait_entry, _ = create_labeled_entry(
                     group_frame,
-                    f"饵料 {j+1}" if j != 3 else "PVA",
+                    f"{tr('饵料 ')}{j + 1}" if j != 3 else "PVA",
                     point["baits"][j],
                     lambda v, i=idx, j=j: [save_ahetubahe_bait(i, j, v), save_config_to_file()],
                     j + 2
@@ -1822,7 +1865,7 @@ def launch_config_window():
             # 卡米数
             _,meters_entry, _ = create_labeled_entry(
                 group_frame,
-                f"卡米数",
+                f"{tr('卡米数')}",
                 point["meters"],
                 lambda v, i=idx: [save_ahetubahe_meters(i, v), save_config_to_file()],
                 6
@@ -1833,7 +1876,7 @@ def launch_config_window():
             # 删除按钮
             ttk.Button(
                 group_frame,
-                text="删除",
+                text=tr('删除'),
                 style="Small.TButton",
                 command=lambda i=idx: [config.ahetubahe_points.pop(i), save_config_to_file(), render_ahetubahe_points(), update_ahetubahe_add_button_state()]
             ).grid(row=7, column=0, columnspan=2, pady=2)
@@ -1848,13 +1891,13 @@ def launch_config_window():
                     render_ahetubahe_points()
                     break
             else:
-                logger.warning("无可用点位可添加")
+                logger.warning(tr('无可用点位可添加'))
         else:
-            logger.warning("已达到最大数量（3个）")
+            logger.warning(tr('已达到最大数量（3个）'))
 
     ahetubahe_add_button = ttk.Button(
         frame_fishing_params_bottom,
-        text="添加28图点位",
+        text=tr('添加28图点位'),
         style="Small.TButton",
         command=lambda: [add_ahetubahe_point(), update_ahetubahe_add_button_state()]
     )
@@ -1915,7 +1958,7 @@ def launch_config_window():
         weiyounuoke_mhl_id_selectors.clear()
 
         if not config.weiyounuoke_mhl_points:
-            ttk.Label(weiyounuoke_mhl_container, text="暂无惟有诺克河点位配置").grid(row=0, column=0, sticky="w")
+            ttk.Label(weiyounuoke_mhl_container, text=tr('暂无惟有诺克河点位配置')).grid(row=0, column=0, sticky="w")
             return
 
         row_frame = None
@@ -1928,7 +1971,7 @@ def launch_config_window():
             group_frame.grid(column=idx % 3, row=0, sticky="w", padx=0)
 
             # 点位编号下拉框
-            ttk.Label(group_frame, text="点位编号").grid(row=0, column=0, sticky="w", pady=2, padx=2)
+            ttk.Label(group_frame, text=tr('点位编号')).grid(row=0, column=0, sticky="w", pady=2, padx=2)
             point_var = tk.StringVar(value=point['point_id'])
             point_selector = ttk.Combobox(
                 group_frame,
@@ -1946,7 +1989,7 @@ def launch_config_window():
             # 窝子名称
             _,entry, _ = create_labeled_entry(
                 group_frame,
-                f"窝子名称",
+                f"{tr('窝子名称')}",
                 point["name"],
                 lambda v, i=idx: [save_weiyounuoke_mhl_name(i, v), save_config_to_file()],
                 1
@@ -1958,7 +2001,7 @@ def launch_config_window():
             # 卡米数
             _,meters_entry, _ = create_labeled_entry(
                 group_frame,
-                f"卡米数",
+                f"{tr('卡米数')}",
                 point["meters"],
                 lambda v, i=idx: [save_weiyounuoke_mhl_meters(i, v), save_config_to_file()],
                 2
@@ -1969,7 +2012,7 @@ def launch_config_window():
             # 删除按钮
             ttk.Button(
                 group_frame,
-                text="删除",
+                text=tr('删除'),
                 style="Small.TButton",
                 command=lambda i=idx: [config.weiyounuoke_mhl_points.pop(i), save_config_to_file(), render_weiyounuoke_mhl_points(), update_weiyounuoke_mhl_add_button_state()]
             ).grid(row=3, column=0, columnspan=2, pady=2)
@@ -1985,14 +2028,14 @@ def launch_config_window():
                     render_weiyounuoke_mhl_points()
                     break
             else:
-                logger.warning("无可用点位可添加")
+                logger.warning(tr('无可用点位可添加'))
         else:
-            logger.warning("已达到最大点位数量（3个）")
+            logger.warning(tr('已达到最大点位数量（3个）'))
 
 
     weiyounuoke_mhl_add_button = ttk.Button(
         frame_fishing_params_bottom,
-        text="添加惟有诺克河点位",
+        text=tr('添加惟有诺克河点位'),
         style="Small.TButton",
         command=lambda: [add_weiyounuoke_mhl_point(), update_weiyounuoke_mhl_add_button_state()]
     )
@@ -2086,21 +2129,21 @@ def launch_config_window():
             show_container(beidun_hand_container, beidun_hand_add_button, beidun_hand_container_row)
 
     #----------------------------路亚--------------------------------
-    frame_fishing_params_lure = ttk.LabelFrame(tab_fishing_params, text="路亚", padding=5)
+    frame_fishing_params_lure = ttk.LabelFrame(tab_fishing_params, text=tr('路亚'), padding=5)
     frame_fishing_params_lure.pack(fill="x", padx=5, pady=5)
 
     row = 0
 
-    lure_mode_map = {"匀速收线": 1, "抽停": 2}
+    lure_mode_map = {tr('匀速收线'): 1, tr('抽停'): 2}
     def get_lure_mode_text(val):
         for k, v in lure_mode_map.items():
             if v == val:
                 return k
-        return "匀速收线"
+        return tr('匀速收线')
 
     lure_mode_var, lure_mode_combo, row = create_labeled_combobox(
         frame_fishing_params_lure,
-        "路亚模式",
+        tr('路亚模式'),
         list(lure_mode_map.keys()),
         get_lure_mode_text(config.lure_mode),
         lambda v: setattr(config, "lure_mode", lure_mode_map.get(v, 1)),
@@ -2109,7 +2152,7 @@ def launch_config_window():
 
     lure_rod_name_var, lure_rod_name_entry, row = create_labeled_entry(
         frame_fishing_params_lure,
-        "路亚鱼竿名称",
+        tr('路亚鱼竿名称'),
         config.lure_rod_name,
         lambda v: setattr(config, "lure_rod_name", v),
         row
@@ -2117,21 +2160,21 @@ def launch_config_window():
 
     lure_rod_power_var, lure_rod_power_entry, row = create_labeled_entry(
         frame_fishing_params_lure,
-        "抛竿力度",
+        tr('抛竿力度'),
         config.lure_rod_power,
         lambda v: setattr(config, "lure_rod_power", int(v) if v.isdigit() else config.lure_rod_power),
         row
     )
     lure_rod_reeling_duration_var, lure_rod_reeling_duration_entry, row = create_labeled_entry(
         frame_fishing_params_lure,
-        "抽停收线时长(s)",
+        tr('抽停收线时长(s)'),
         config.lure_rod_reeling_duration,
         lambda v: setattr(config, "lure_rod_reeling_duration", float(v) if v.replace('.', '', 1).isdigit() else config.lure_rod_reeling_duration),
         row
     )
     lure_rod_stop_duration_var, lure_rod_stop_duration_entry, row = create_labeled_entry(
         frame_fishing_params_lure,
-        "抽停停止时长(s)",
+        tr('抽停停止时长(s)'),
         config.lure_rod_stop_duration,
         lambda v: setattr(config, "lure_rod_stop_duration", float(v) if v.replace('.', '', 1).isdigit() else config.lure_rod_stop_duration),
         row
@@ -2140,7 +2183,7 @@ def launch_config_window():
 
     lure_reel_speed_var, lure_reel_speed_entry, row = create_labeled_entry(
         frame_fishing_params_lure,
-        "路亚轮子收线速度",
+        tr('路亚轮子收线速度'),
         config.lure_reel_speed,
         lambda v: setattr(config, "lure_reel_speed", int(v) if v.isdigit() else config.lure_reel_speed),
         row
@@ -2148,7 +2191,7 @@ def launch_config_window():
 
     lure_reel_friction_var, lure_reel_friction_entry, row = create_labeled_entry(
         frame_fishing_params_lure,
-        "路亚轮子摩擦力",
+        tr('路亚轮子摩擦力'),
         config.lure_reel_friction,
         lambda v: setattr(config, "lure_reel_friction", int(v) if v.isdigit() else config.lure_reel_friction),
         row
@@ -2156,23 +2199,23 @@ def launch_config_window():
 
     lure_sink_time_var, lure_sink_time_entry, row = create_labeled_entry(
         frame_fishing_params_lure,
-        "沉底的时间(s)",
+        tr('沉底的时间(s)'),
         config.sink_time,
         lambda v: setattr(config, "sink_time", int(v) if v.isdigit() else config.sink_time),
         row
     )
 
     # lure_map_options = {"旧奥斯特罗格湖": 0, "白河": 1}
-    lure_map_options = {"白河": 1,"埃尔克湖": 2}
+    lure_map_options = {tr('白河'): 1,tr('埃尔克湖'): 2}
     def get_lure_map_text(val):
         for k, v in lure_map_options.items():
             if v == val:
                 return k
-        return "白河"
+        return tr('白河')
 
     lure_map_var,lure_map_combo, row = create_labeled_combobox(
         frame_fishing_params_lure,
-        "路亚地图",
+        tr('路亚地图'),
         list(lure_map_options.keys()),
         get_lure_map_text(config.lure_map),
         lambda v: [setattr(config, "lure_map", lure_map_options.get(v, 1)), save_config_to_file(), update_fields_state()],
@@ -2213,7 +2256,7 @@ def launch_config_window():
         baihe_id_selectors.clear()
 
         if not config.baihe_lure_points:
-            ttk.Label(baihe_container, text="暂无白河点位配置").grid(row=0, column=0, sticky="w")
+            ttk.Label(baihe_container, text=tr('暂无白河点位配置')).grid(row=0, column=0, sticky="w")
             return
 
         row_frame = None
@@ -2226,7 +2269,7 @@ def launch_config_window():
             group_frame.grid(column=idx % 3, row=0, sticky="w", padx=0)
 
             # 点位编号下拉框
-            ttk.Label(group_frame, text="点位编号").grid(row=0, column=0, sticky="w", pady=2, padx=2)
+            ttk.Label(group_frame, text=tr('点位编号')).grid(row=0, column=0, sticky="w", pady=2, padx=2)
             point_var = tk.StringVar(value=point['point_id'])
             point_selector = ttk.Combobox(
                 group_frame,
@@ -2243,7 +2286,7 @@ def launch_config_window():
             # 删除按钮
             ttk.Button(
                 group_frame,
-                text="删除",
+                text=tr('删除'),
                 style="Small.TButton",
                 command=lambda i=idx: [config.baihe_lure_points.pop(i), save_config_to_file(), render_baihe_points(), update_baihe_add_button_state()]
             ).grid(row=1, column=0, columnspan=2, pady=2)
@@ -2259,13 +2302,13 @@ def launch_config_window():
                     render_baihe_points()
                     break
             else:
-                logger.warning("无可用点位可添加")
+                logger.warning(tr('无可用点位可添加'))
         else:
-            logger.warning("已达到最大点位数量（3个）")
+            logger.warning(tr('已达到最大点位数量（3个）'))
 
     baihe_add_button = ttk.Button(
         frame_fishing_params_lure,
-        text="添加白河点位",
+        text=tr('添加白河点位'),
         style="Small.TButton",
         command=lambda: [add_baihe_point(), update_baihe_add_button_state()]
     )
@@ -2317,7 +2360,7 @@ def launch_config_window():
         aier_id_selectors.clear()
 
         if not config.aier_lure_points:
-            ttk.Label(aier_container, text="暂无白河点位配置").grid(row=0, column=0, sticky="w")
+            ttk.Label(aier_container, text=tr('暂无白河点位配置')).grid(row=0, column=0, sticky="w")
             return
 
         row_frame = None
@@ -2330,7 +2373,7 @@ def launch_config_window():
             group_frame.grid(column=idx % 3, row=0, sticky="w", padx=0)
 
             # 点位编号下拉框
-            ttk.Label(group_frame, text="点位编号").grid(row=0, column=0, sticky="w", pady=2, padx=2)
+            ttk.Label(group_frame, text=tr('点位编号')).grid(row=0, column=0, sticky="w", pady=2, padx=2)
             point_var = tk.StringVar(value=point['point_id'])
             point_selector = ttk.Combobox(
                 group_frame,
@@ -2347,7 +2390,7 @@ def launch_config_window():
             # 删除按钮
             ttk.Button(
                 group_frame,
-                text="删除",
+                text=tr('删除'),
                 style="Small.TButton",
                 command=lambda i=idx: [config.aier_lure_points.pop(i), save_config_to_file(), render_aier_points(), update_aier_add_button_state()]
             ).grid(row=1, column=0, columnspan=2, pady=2)
@@ -2362,13 +2405,13 @@ def launch_config_window():
                     render_aier_points()
                     break
             else:
-                logger.warning("无可用点位可添加")
+                logger.warning(tr('无可用点位可添加'))
         else:
-            logger.warning("已达到最大点位数量（3个）")
+            logger.warning(tr('已达到最大点位数量（3个）'))
 
     aier_add_button = ttk.Button(
         frame_fishing_params_lure,
-        text="添加埃尔客湖点位",
+        text=tr('添加埃尔客湖点位'),
         style="Small.TButton",
         command=lambda: [add_aier_point(), update_aier_add_button_state()]
     )
@@ -2392,25 +2435,25 @@ def launch_config_window():
     #----------------------------海图搬砖--------------------------------
     # Tab 1: 目的地设置
     tab_destination = ttk.Frame(notebook)
-    notebook.add(tab_destination, text="海图")
+    notebook.add(tab_destination, text=tr('海图'))
 
     # frame_dest = ttk.LabelFrame(tab_destination, text="目的地坑位设置", padding=10)
     # frame_dest.pack(fill="both", expand=True, padx=5, pady=5)
 
     # 选择目的坑位区域
-    frame_select_pit = ttk.LabelFrame(tab_destination, text="目的地坑位设置", padding=10)
+    frame_select_pit = ttk.LabelFrame(tab_destination, text=tr('目的地坑位设置'), padding=10)
     frame_select_pit.pack(fill="x", padx=5, pady=5)
 
     row = 0
 
     predefined_pits = {
-        "34坑": (469, 337, 32, 0),
-        "30坑": (367, 454, 18, 0),
-        "41坑": (307, 173, 45, 0),
-        "55坑": (742, 385, 30, 0),
-        "75坑": (784, 627, 40, 0),
-        "80坑": (656, 209, 30, 0),
-        "120坑": (426, 218, 40, 0),
+        tr('34坑'): (469, 337, 32, 0),
+        tr('30坑'): (367, 454, 18, 0),
+        tr('41坑'): (307, 173, 45, 0),
+        tr('55坑'): (742, 385, 30, 0),
+        tr('75坑'): (784, 627, 40, 0),
+        tr('80坑'): (656, 209, 30, 0),
+        tr('120坑'): (426, 218, 40, 0),
     }
 
     # Assume config has these new attributes
@@ -2418,7 +2461,7 @@ def launch_config_window():
     # config.auto_pits = []  # List of up to 5 tuples (x, y, dist)
 
     # Initialize default selected pit
-    selected_pit_default = "自定义"
+    selected_pit_default = tr('自定义')
     for k, v in predefined_pits.items():
         if not config.auto_change_pit and config.destination == (v[0], v[1]) and config.dist == v[2]:
             selected_pit_default = k
@@ -2494,39 +2537,39 @@ def launch_config_window():
             pass
         save_config_to_file()
 
-    ttk.Label(frame_select_pit, text="选择目的地坑位").grid(row=row, column=0, sticky="w", pady=2, padx=2)
+    ttk.Label(frame_select_pit, text=tr('选择目的地坑位')).grid(row=row, column=0, sticky="w", pady=2, padx=2)
     pit_combo = ttk.Combobox(frame_select_pit,
-                            values=list(predefined_pits.keys()) + ["自定义"],
+                            values=list(predefined_pits.keys()) + [tr('自定义')],
                             textvariable=selected_pit,
                             state="readonly",
-                            width=19,font=("Microsoft YaHei", 8))
+                            width=38 if language != "zh-CN" else 19,font=("Microsoft YaHei", 8))
     pit_combo.grid(row=row, column=1, sticky="w", padx=2)
     pit_combo.bind("<<ComboboxSelected>>", lambda e: on_pit_select(selected_pit.get()))
     row += 1
 
     x_var = tk.StringVar(value=str(config.destination[0]))
-    ttk.Label(frame_select_pit, text="目标 X 坐标").grid(row=row, column=0, sticky="w", pady=2, padx=2)
+    ttk.Label(frame_select_pit, text=tr('目标 X 坐标')).grid(row=row, column=0, sticky="w", pady=2, padx=2)
     x_entry = ttk.Entry(frame_select_pit, textvariable=x_var, width=22,font=("Microsoft YaHei", 8))
     x_entry.grid(row=row, column=1, sticky="w", padx=2)
     x_var.trace_add("write", lambda *_, v=x_var: on_x_change(v.get()))
     row += 1
 
     y_var = tk.StringVar(value=str(config.destination[1]))
-    ttk.Label(frame_select_pit, text="目标 Y 坐标").grid(row=row, column=0, sticky="w", pady=2, padx=2)
+    ttk.Label(frame_select_pit, text=tr('目标 Y 坐标')).grid(row=row, column=0, sticky="w", pady=2, padx=2)
     y_entry = ttk.Entry(frame_select_pit, textvariable=y_var, width=22,font=("Microsoft YaHei", 8))
     y_entry.grid(row=row, column=1, sticky="w", padx=2)
     y_var.trace_add("write", lambda *_, v=y_var: on_y_change(v.get()))
     row += 1
 
     dist_var = tk.StringVar(value=str(config.dist))
-    ttk.Label(frame_select_pit, text="回坑距离").grid(row=row, column=0, sticky="w", pady=2, padx=2)
+    ttk.Label(frame_select_pit, text=tr('回坑距离')).grid(row=row, column=0, sticky="w", pady=2, padx=2)
     dist_entry = ttk.Entry(frame_select_pit, textvariable=dist_var, width=22,font=("Microsoft YaHei", 8))
     dist_entry.grid(row=row, column=1, sticky="w", padx=2)
     dist_var.trace_add("write", lambda *_, v=dist_var: on_dist_change(v.get()))
     row += 1
 
     cast_line_meters_var = tk.StringVar(value=str(config.cast_line_meters))
-    ttk.Label(frame_select_pit, text="卡米数").grid(row=row, column=0, sticky="w", pady=2, padx=2)
+    ttk.Label(frame_select_pit, text=tr('卡米数')).grid(row=row, column=0, sticky="w", pady=2, padx=2)
     cast_line_meters_entry = ttk.Entry(frame_select_pit, textvariable=cast_line_meters_var, width=22,font=("Microsoft YaHei", 8))
     cast_line_meters_entry.grid(row=row, column=1, sticky="w", padx=2)
     cast_line_meters_var.trace_add("write", lambda *_, v=cast_line_meters_var: on_cast_line_meters_change(v.get()))
@@ -2534,10 +2577,10 @@ def launch_config_window():
 
 
     # 自动换坑设置区域
-    frame_auto_pits = ttk.LabelFrame(tab_destination, text="自动换坑设置", padding=10)
+    frame_auto_pits = ttk.LabelFrame(tab_destination, text=tr('自动换坑设置'), padding=10)
     frame_auto_pits.pack(fill="x", padx=5, pady=5)
 
-    ttk.Checkbutton(frame_auto_pits, text="启用卖鱼后自动换坑（最多5个坑位）", variable=auto_var, command=on_auto_toggle).grid(row=row, column=0, columnspan=2, sticky="w", pady=5, padx=5)
+    ttk.Checkbutton(frame_auto_pits, text=tr('启用卖鱼后自动换坑（最多5个坑位）'), variable=auto_var, command=on_auto_toggle).grid(row=row, column=0, columnspan=2, sticky="w", pady=5, padx=5)
     row += 1
 
     # # Auto change pits section
@@ -2584,7 +2627,7 @@ def launch_config_window():
 
         pit_x_frame = ttk.Frame(row_frame)
         pit_x_frame.pack(side="left", padx=(0, 15))
-        ttk.Label(pit_x_frame, text=f"坑位 {i+1}").pack(side="left")
+        ttk.Label(pit_x_frame, text=f"{tr('坑位 ')}{i + 1}").pack(side="left")
         ttk.Label(pit_x_frame, text=" X:").pack(side="left")
         entry_x = ttk.Entry(pit_x_frame, textvariable=auto_x_vars[i], width=8)
         entry_x.pack(side="left")
@@ -2601,7 +2644,7 @@ def launch_config_window():
 
         dist_frame = ttk.Frame(row_frame)
         dist_frame.pack(side="left", padx=(0, 15))
-        ttk.Label(dist_frame, text="回坑距离:").pack(side="left")
+        ttk.Label(dist_frame, text=tr('回坑距离:')).pack(side="left")
         entry_dist = ttk.Entry(dist_frame, textvariable=auto_dist_vars[i], width=8)
         entry_dist.pack(side="left")
         auto_dist_entries.append(entry_dist)
@@ -2609,7 +2652,7 @@ def launch_config_window():
 
         cast_frame = ttk.Frame(row_frame)
         cast_frame.pack(side="left")
-        ttk.Label(cast_frame, text="卡米数:").pack(side="left")
+        ttk.Label(cast_frame, text=tr('卡米数:')).pack(side="left")
         entry_cast = ttk.Entry(cast_frame, textvariable=auto_cast_vars[i], width=8)
         entry_cast.pack(side="left")
         auto_cast_entries.append(entry_cast)
@@ -2624,26 +2667,26 @@ def launch_config_window():
     # tab_params = ttk.Frame(notebook)
     # notebook.add(tab_params, text="海图设置")
 
-    frame_params = ttk.LabelFrame(tab_destination, text="海图参数", padding=10)
+    frame_params = ttk.LabelFrame(tab_destination, text=tr('海图参数'), padding=10)
     frame_params.pack(fill="x", padx=5, pady=5)
 
     row = 0
 
 
     status_type_map = {
-        "轻微": 1,
-        "强烈": 2,
+        tr('轻微'): 1,
+        tr('强烈'): 2,
         "jig": 3,
-        "随机": 4,
-        "摆烂": 5,
-        "自定义": 6,
+        tr('随机'): 4,
+        tr('摆烂'): 5,
+        tr('自定义'): 6,
     }
 
     def get_status_type_text(num):
         for k, v in status_type_map.items():
             if v == num:
                 return k
-        return "轻微"
+        return tr('轻微')
 
     def update_status_sleep(v):
         try:
@@ -2677,40 +2720,40 @@ def launch_config_window():
         save_config_to_file()    
 
     reel_type_map = {
-        "纺车轮": 1,
-        "鼓轮": 2,
-        "电轮": 3,
+        tr('纺车轮'): 1,
+        tr('鼓轮'): 2,
+        tr('电轮'): 3,
     }
 
     def get_reel_type_text(num):
         for k, v in reel_type_map.items():
             if v == num:
                 return k
-        return "纺车轮"
+        return tr('纺车轮')
 
     reel_type_var, reel_type_combo, row = create_labeled_combobox(
         frame_params,
-        "轮子类型",
+        tr('轮子类型'),
         list(reel_type_map.keys()),
         get_reel_type_text(config.reel_type),
         on_reel_type_change,
         row
     )    
 
-    fishing_rod_btn_var, fishing_rod_btn_entry, row = create_labeled_entry(frame_params, "海图鱼竿按键", config.fishing_rod_btn, lambda v: setattr(config, "fishing_rod_btn", int(v) if v.isdigit() else config.fishing_rod_btn), row)
+    fishing_rod_btn_var, fishing_rod_btn_entry, row = create_labeled_entry(frame_params, tr('海图鱼竿按键'), config.fishing_rod_btn, lambda v: setattr(config, "fishing_rod_btn", int(v) if v.isdigit() else config.fishing_rod_btn), row)
 
     change_leader_line_max_value_var, change_leader_line_max_value_entry, row = create_labeled_entry(
     frame_params,
-    "损耗多少更换引线",
+    tr('损耗多少更换引线'),
     config.change_leader_line_max_value,
     lambda v: setattr(config, "change_leader_line_max_value", float(v) if v.replace('.', '', 1).isdigit() else config.change_leader_line_max_value),
     row
     )
-    ticket_target_count_var, ticket_target_count_entry, row = create_labeled_entry(frame_params, "保持船票的数量", config.ticket_target_count, lambda v: setattr(config, "ticket_target_count", int(v) if v.isdigit() else config.ticket_target_count), row)
+    ticket_target_count_var, ticket_target_count_entry, row = create_labeled_entry(frame_params, tr('保持船票的数量'), config.ticket_target_count, lambda v: setattr(config, "ticket_target_count", int(v) if v.isdigit() else config.ticket_target_count), row)
 
     status_type_var, status_type_combo, row = create_labeled_combobox(
         frame_params,
-        "状态类型",
+        tr('状态类型'),
         list(status_type_map.keys()),
         get_status_type_text(config.status_type),
         on_status_type_change,
@@ -2720,15 +2763,15 @@ def launch_config_window():
     status_sleep_var = tk.StringVar(value=str(getattr(config, "status_sleep", 2)))
     status_click_var = tk.StringVar(value=str(getattr(config, "status_click", 2)))
 
-    is_shift_var, row = create_checkbox(frame_params,"是否按 Shift 抬竿",getattr(config, "is_shift", False),lambda v: setattr(config, "is_shift", bool(v)),row)
+    is_shift_var, row = create_checkbox(frame_params,tr('是否按 Shift 抬竿'),getattr(config, "is_shift", False),lambda v: setattr(config, "is_shift", bool(v)),row)
 
-    ttk.Label(frame_params, text="抬竿间隔(s)").grid(row=row, column=0, sticky="w", pady=2, padx=2)
+    ttk.Label(frame_params, text=tr('抬竿间隔(s)')).grid(row=row, column=0, sticky="w", pady=2, padx=2)
     entry_sleep = ttk.Entry(frame_params, textvariable=status_sleep_var, width=22,font=("Microsoft YaHei", 8))
     entry_sleep.grid(row=row, column=1, sticky="w", padx=2)
     status_sleep_var.trace_add("write", lambda *_, v=status_sleep_var: update_status_sleep(v.get()))
     row += 1
 
-    ttk.Label(frame_params, text="右键按住时间(s)").grid(row=row, column=0, sticky="w", pady=2, padx=2)
+    ttk.Label(frame_params, text=tr('右键按住时间(s)')).grid(row=row, column=0, sticky="w", pady=2, padx=2)
     entry_click = ttk.Entry(frame_params, textvariable=status_click_var, width=22,font=("Microsoft YaHei", 8))
     entry_click.grid(row=row, column=1, sticky="w", padx=2)
     status_click_var.trace_add("write", lambda *_, v=status_click_var: update_status_click(v.get()))
@@ -2736,20 +2779,20 @@ def launch_config_window():
 
     reeling_time_after_status_detected_var, reeling_time_after_status_detected_entry, row = create_labeled_entry(
     frame_params,
-    "沉底后收线时间 (s)",
+    tr('沉底后收线时间 (s)'),
     config.reeling_time_after_status_detected,
     lambda v: setattr(config, "reeling_time_after_status_detected", float(v) if v.replace('.', '', 1).isdigit() else config.reeling_time_after_status_detected),
     row,
-    tooltip_text="第一次出现底部的运动后会收线，该值为收线的时长"
+    tooltip_text=tr('第一次出现底部的运动后会收线，该值为收线的时长')
     )
 
     sleep_when_on_status_var, sleep_when_on_status_entry, row = create_labeled_entry(
     frame_params,
-    "沉底后延迟 (s)",
+    tr('沉底后延迟 (s)'),
     config.sleep_when_on_status,
     lambda v: setattr(config, "sleep_when_on_status", float(v) if v.replace('.', '', 1).isdigit() else config.sleep_when_on_status),
     row,
-    tooltip_text="出现底部的运动后延迟多久锁轮"
+    tooltip_text=tr('出现底部的运动后延迟多久锁轮')
     )
 
     # 根据初始类型设置禁用状态
@@ -2764,23 +2807,23 @@ def launch_config_window():
     # max_cast_line_meters_var, row = create_labeled_entry(frame_params, "出线米数小退", config.max_cast_line_meters, lambda v: setattr(config, "max_cast_line_meters", int(v) if v.isdigit() else config.max_cast_line_meters), row)
 
     fish_block_types_map = {
-        "小块": 1,
-        "鱼柳": 2,
-        "大块": 3,
-        "巨大": 4,
+        tr('小块'): 1,
+        tr('鱼柳'): 2,
+        tr('大块'): 3,
+        tr('巨大'): 4,
     }
 
     def get_fish_block_types1_text(num):
         for k, v in fish_block_types_map.items():
             if v == num:
                 return k
-        return "鱼柳"
+        return tr('鱼柳')
 
     def get_fish_block_types2_text(num):
         for k, v in fish_block_types_map.items():
             if v == num:
                 return k
-        return "鱼柳"
+        return tr('鱼柳')
 
     def on_is_cut_fish_change(val):
         config.is_cut_fish = bool(val)
@@ -2797,7 +2840,7 @@ def launch_config_window():
     checkbox_frame_params_container.grid(row=row, column=0, columnspan=2, sticky="w", pady=2)
 
     is_cut_fish_var = tk.BooleanVar(value=getattr(config, "is_cut_fish", False))
-    cb1 = ttk.Checkbutton(checkbox_frame_params_container, text="是否切鱼块", variable=is_cut_fish_var)
+    cb1 = ttk.Checkbutton(checkbox_frame_params_container, text=tr('是否切鱼块'), variable=is_cut_fish_var)
     cb1.pack(side="left", padx=2)
     def trace_func1(*args):
         setattr(config, "is_cut_fish", bool(is_cut_fish_var.get()))
@@ -2806,7 +2849,7 @@ def launch_config_window():
     is_cut_fish_var.trace_add("write", trace_func1)
 
     is_cut_low_quality_fish_var = tk.BooleanVar(value=getattr(config, "is_cut_low_quality_fish", False))
-    cb2 = ttk.Checkbutton(checkbox_frame_params_container, text="是否切3k以下的绿青鳕鱼块", variable=is_cut_low_quality_fish_var)
+    cb2 = ttk.Checkbutton(checkbox_frame_params_container, text=tr('是否切3k以下的绿青鳕鱼块'), variable=is_cut_low_quality_fish_var)
     cb2.pack(side="left", padx=2)
     def trace_func2(*args):
         setattr(config, "is_cut_low_quality_fish", bool(is_cut_low_quality_fish_var.get()))
@@ -2817,7 +2860,7 @@ def launch_config_window():
 
     fish_block_types1_var, fish_block_types1_combo, row = create_labeled_combobox(
         frame_params,
-        "绿青鳕鱼块",
+        tr('绿青鳕鱼块'),
         list(fish_block_types_map.keys()),
         get_fish_block_types1_text(config.fish_block_types1),
         lambda v: setattr(config, "fish_block_types1", fish_block_types_map.get(v, 2)),
@@ -2825,7 +2868,7 @@ def launch_config_window():
     )
     fish_block_types2_var, fish_block_types2_combo, row = create_labeled_combobox(
         frame_params,
-        "鲭鱼块",
+        tr('鲭鱼块'),
         list(fish_block_types_map.keys()),
         get_fish_block_types2_text(config.fish_block_types2),
         lambda v: setattr(config, "fish_block_types2", fish_block_types_map.get(v, 2)),
@@ -2838,7 +2881,7 @@ def launch_config_window():
 
     # 是否为飞机票
     is_fly_ticket_var = tk.BooleanVar(value=getattr(config, "is_fly_ticket", False))
-    cb_fly_ticket = ttk.Checkbutton(fly_frame, text="是否为飞机票", variable=is_fly_ticket_var)
+    cb_fly_ticket = ttk.Checkbutton(fly_frame, text=tr('是否为飞机票'), variable=is_fly_ticket_var)
     cb_fly_ticket.pack(side="left", padx=4)
     def trace_fly_ticket(*args):
         setattr(config, "is_fly_ticket", bool(is_fly_ticket_var.get()))
@@ -2850,7 +2893,7 @@ def launch_config_window():
 
     # 是否使用飞机竿
     is_fly_rod_var = tk.BooleanVar(value=getattr(config, "is_fly_rod", False))
-    cb_fly_rod = ttk.Checkbutton(fly_frame, text="是否使用飞机竿", variable=is_fly_rod_var)
+    cb_fly_rod = ttk.Checkbutton(fly_frame, text=tr('是否使用飞机竿'), variable=is_fly_rod_var)
     cb_fly_rod.pack(side="left", padx=4)
     def trace_fly_rod(*args):
         setattr(config, "is_fly_rod", bool(is_fly_rod_var.get()))
@@ -2861,28 +2904,28 @@ def launch_config_window():
 
     # Tab 3: 拖钓设置
     tab_trolling = ttk.Frame(notebook)
-    notebook.add(tab_trolling, text="拖钓设置")
+    notebook.add(tab_trolling, text=tr('拖钓设置'))
 
-    frame_trolling = ttk.LabelFrame(tab_trolling, text="拖钓参数", padding=10)
+    frame_trolling = ttk.LabelFrame(tab_trolling, text=tr('拖钓参数'), padding=10)
     frame_trolling.pack(fill="both", expand=True, padx=5, pady=5)
 
     row = 0
 
-    is_trolling_var, row = create_checkbox(frame_trolling, "是否开启拖钓模式（需要手动配合）", config.is_trolling_mode, lambda v: setattr(config, "is_trolling_mode", bool(v)), row)
+    is_trolling_var, row = create_checkbox(frame_trolling, tr('是否开启拖钓模式（需要手动配合）'), config.is_trolling_mode, lambda v: setattr(config, "is_trolling_mode", bool(v)), row)
 
     direction_map = {
-        "右转圈": 1,
-        "左转圈": 2,
-        "直线": 3,
+        tr('右转圈'): 1,
+        tr('左转圈'): 2,
+        tr('直线'): 3,
     }
     def get_direction_text(val):
         for k, v in direction_map.items():
             if v == val:
                 return k
-        return "直线"
+        return tr('直线')
     direction_var, direction_combo, row = create_labeled_combobox(
         frame_trolling,
-        "拖钓转圈方向",
+        tr('拖钓转圈方向'),
         list(direction_map.keys()),
         get_direction_text(config.direction),
         lambda v: setattr(config, "direction", direction_map.get(v, 3)),
@@ -2890,31 +2933,31 @@ def launch_config_window():
     )
 
     troll_status_map = {
-        "卡米强抽": 1,
-        "打电梯": 2,
+        tr('卡米强抽'): 1,
+        tr('打电梯'): 2,
     }
     def get_troll_status_text(val):
         for k, v in troll_status_map.items():
             if v == val:
                 return k
-        return "打电梯"
+        return tr('打电梯')
     troll_status_var, troll_status_combo, row = create_labeled_combobox(
         frame_trolling,
-        "拖钓打状态方式",
+        tr('拖钓打状态方式'),
         list(troll_status_map.keys()),
         get_troll_status_text(config.trolling_status_type),
         lambda v: setattr(config, "trolling_status_type", troll_status_map.get(v, 2)),
         row
     )
 
-    trolling_reeling_speed_var, trolling_reeling_speed_entry, row = create_labeled_entry(frame_trolling, "打电梯收线速度", config.trolling_reeling_speed, lambda v: setattr(config, "trolling_reeling_speed", int(v) if v.isdigit() else config.trolling_reeling_speed), row)
-    trolling_unlock_meters_var, trolling_unlock_meters_entry, row = create_labeled_entry(frame_trolling, "打电梯放线米数", config.trolling_unlock_meters, lambda v: setattr(config, "trolling_unlock_meters", int(v) if v.isdigit() else config.trolling_unlock_meters), row)
+    trolling_reeling_speed_var, trolling_reeling_speed_entry, row = create_labeled_entry(frame_trolling, tr('打电梯收线速度'), config.trolling_reeling_speed, lambda v: setattr(config, "trolling_reeling_speed", int(v) if v.isdigit() else config.trolling_reeling_speed), row)
+    trolling_unlock_meters_var, trolling_unlock_meters_entry, row = create_labeled_entry(frame_trolling, tr('打电梯放线米数'), config.trolling_unlock_meters, lambda v: setattr(config, "trolling_unlock_meters", int(v) if v.isdigit() else config.trolling_unlock_meters), row)
 
     # Tab 4: 点锁设置
     tab_lock = ttk.Frame(notebook)
-    notebook.add(tab_lock, text="点锁/传动比设置")
+    notebook.add(tab_lock, text=tr('点锁/传动比设置'))
 
-    frame_lock = ttk.LabelFrame(tab_lock, text="点锁参数", padding=10)
+    frame_lock = ttk.LabelFrame(tab_lock, text=tr('点锁参数'), padding=10)
     frame_lock.pack(fill="x", padx=5, pady=5)
 
     row = 0
@@ -2924,7 +2967,7 @@ def launch_config_window():
         config.open_lock_unlock_alone = bool(val)
         save_config_to_file()
 
-    open_lock_unlock_alone_var, row = create_checkbox(frame_lock, "是否只开启点锁功能", config.open_lock_unlock_alone, on_open_lock_toggle, row)
+    open_lock_unlock_alone_var, row = create_checkbox(frame_lock, tr('是否只开启点锁功能'), config.open_lock_unlock_alone, on_open_lock_toggle, row)
 
 
     # 是否开启点锁功能
@@ -2932,7 +2975,7 @@ def launch_config_window():
         config.is_open_lock_unlock = bool(val)
         save_config_to_file()
 
-    is_open_lock_unlock_var, row = create_checkbox(frame_lock, "是否开启点锁功能", config.is_open_lock_unlock, is_open_lock_unlock_toggle, row)
+    is_open_lock_unlock_var, row = create_checkbox(frame_lock, tr('是否开启点锁功能'), config.is_open_lock_unlock, is_open_lock_unlock_toggle, row)
 
 
     # # 升摩擦的值
@@ -2961,14 +3004,14 @@ def launch_config_window():
 
     max_lock_unlock_value_var, max_lock_unlock_value_entry, row = create_labeled_entry(
         frame_lock,
-        "降摩擦的值(0.0 ~ 1.0)",
+        tr('降摩擦的值(0.0 ~ 1.0)'),
         config.max_lock_unlock_value,
         on_lock_value_change_max,
         row
     )
 
 
-    frame_gear_ratio = ttk.LabelFrame(tab_lock, text="鼓轮切换传动比", padding=10)
+    frame_gear_ratio = ttk.LabelFrame(tab_lock, text=tr('鼓轮切换传动比'), padding=10)
     frame_gear_ratio.pack(fill="x", padx=5, pady=5)
 
     row = 0
@@ -2978,11 +3021,11 @@ def launch_config_window():
         config.is_open_gear_ratio = bool(val)
         save_config_to_file()
 
-    is_open_gear_ratio_var, row = create_checkbox(frame_gear_ratio, "是否开启自动切换传动比", config.is_open_gear_ratio, is_open_gear_ratio_toggle, row)
+    is_open_gear_ratio_var, row = create_checkbox(frame_gear_ratio, tr('是否开启自动切换传动比'), config.is_open_gear_ratio, is_open_gear_ratio_toggle, row)
 
     gear_ratio_var, gear_ratio_entry, row = create_labeled_entry(
         frame_gear_ratio,
-        "切换传动比的值",
+        tr('切换传动比的值'),
         config.gear_ratio,
         lambda v: setattr(config, "gear_ratio", float(v) if v.replace('.', '', 1).isdigit() else config.gear_ratio),
         row
@@ -2994,9 +3037,9 @@ def launch_config_window():
 
     # Tab 5：收益统计页
     tab_income = ttk.Frame(notebook)
-    notebook.add(tab_income, text="收益统计")
+    notebook.add(tab_income, text=tr('收益统计'))
 
-    frame_income = ttk.LabelFrame(tab_income, text="收益信息", padding=10)
+    frame_income = ttk.LabelFrame(tab_income, text=tr('收益信息'), padding=10)
     frame_income.pack(fill="both", expand=True, padx=5, pady=5)
 
     start_time_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
@@ -3016,27 +3059,27 @@ def launch_config_window():
                     datetime.strptime(time_part, "%Y-%m-%d %H:%M:%S")
                     first_start_time_str = time_part
                 except Exception as e:
-                    logger.warning(f"解析第一次启动时间失败: {e}")
+                    logger.warning(f"{tr('解析第一次启动时间失败: ')}{e}")
     else:
         # 文件不存在，写入当前时间作为第一次启动时间
         with open(income_log_file, "w", encoding="utf-8") as f:
             f.write(f"[{start_time_str}] 收益：0 银币\n")
 
-    lbl_first_start_time = ttk.Label(frame_income, text=f"首次启动时间：{first_start_time_str}")
+    lbl_first_start_time = ttk.Label(frame_income, text=f"{tr('首次启动时间：')}{first_start_time_str}")
     lbl_first_start_time.pack(anchor="w", pady=2)        
 
-    lbl_start_time = ttk.Label(frame_income, text=f"启动时间：{start_time_str}")
+    lbl_start_time = ttk.Label(frame_income, text=f"{tr('启动时间：')}{start_time_str}")
     lbl_start_time.pack(anchor="w", pady=2)
 
-    lbl_income_last = ttk.Label(frame_income, text="最近一次收益：0 银币")
+    lbl_income_last = ttk.Label(frame_income, text=tr('最近一次收益：0 银币'))
     lbl_income_last.pack(anchor="w", pady=2)
 
-    lbl_income_total = ttk.Label(frame_income, text="总收益：0 银币")
+    lbl_income_total = ttk.Label(frame_income, text=tr('总收益：0 银币'))
     lbl_income_total.pack(anchor="w", pady=2)
 
     tree_income = ttk.Treeview(frame_income, columns=("time", "amount"), show="headings", height=10)
-    tree_income.heading("time", text="时间")
-    tree_income.heading("amount", text="银币收益")
+    tree_income.heading("time", text=tr('时间'))
+    tree_income.heading("amount", text=tr('银币收益'))
     tree_income.column("time", width=120, anchor="center")
     tree_income.column("amount", width=100, anchor="center")
     tree_income.pack(fill="both", expand=True, padx=5, pady=5)
@@ -3063,7 +3106,7 @@ def launch_config_window():
                         add_income_to_table(time_str, amount)
                         config.income.append(amount)
                     except Exception as e:
-                        logger.warning(f"解析收益日志失败: {e}")
+                        logger.warning(f"{tr('解析收益日志失败: ')}{e}")
 
     
     # === 收益监控器函数 ===
@@ -3084,11 +3127,11 @@ def launch_config_window():
 
             # 更新界面标签
             if config.income:
-                lbl_income_last.config(text=f"最近一次收益：{config.income[-1]} 银币")
-                lbl_income_total.config(text=f"总收益：{round(sum(config.income),2)} 银币")
+                lbl_income_last.config(text=f"{tr('最近一次收益：')}{config.income[-1]}{tr(' 银币')}")
+                lbl_income_total.config(text=f"{tr('总收益：')}{round(sum(config.income), 2)}{tr(' 银币')}")
             else:
-                lbl_income_last.config(text="最近一次收益：0 银币")
-                lbl_income_total.config(text="总收益：0 银币")
+                lbl_income_last.config(text=tr('最近一次收益：0 银币'))
+                lbl_income_total.config(text=tr('总收益：0 银币'))
 
             root.after(1000, monitor)  # 每秒刷新一次
 
@@ -3100,9 +3143,9 @@ def launch_config_window():
 
     # Tab 6: 日志
     tab_log = ttk.Frame(notebook)
-    notebook.add(tab_log, text="日志输出")
+    notebook.add(tab_log, text=tr('日志输出'))
 
-    log_frame = ttk.LabelFrame(tab_log, text="实时日志", padding=10)
+    log_frame = ttk.LabelFrame(tab_log, text=tr('实时日志'), padding=10)
     log_frame.pack(fill="both", expand=True, padx=5, pady=5)
 
     # 添加滚动条到日志文本框
@@ -3121,9 +3164,9 @@ def launch_config_window():
     def show_startup_banner():
         banner_lines = [
             "=" * 60,
-            "⚠️ 本项目为免费开源软件，仅供学习与交流使用！",
-            "禁止任何形式的商业用途或售卖行为。",
-            "项目地址：https://github.com/fyodorrss/RussianFishing4-Script",
+            tr('⚠️ 本项目为免费开源软件，仅供学习与交流使用！'),
+            tr('禁止任何形式的商业用途或售卖行为。'),
+            tr('项目地址：https://github.com/fyodorrss/RussianFishing4-Script'),
             "=" * 60,
             ""
         ]
@@ -3151,15 +3194,15 @@ def launch_config_window():
 
     def update_status_label():
         if config.program_starting:
-            status_bar.config(text="⏳ 正在启动程序...")
+            status_bar.config(text=tr('⏳ 正在启动程序...'))
         elif config._stopping:
-            status_bar.config(text="⚠️ 正在停止程序...")
+            status_bar.config(text=tr('⚠️ 正在停止程序...'))
         elif config.stop_event.is_set():
-            status_bar.config(text="🛑 程序已停止")
+            status_bar.config(text=tr('🛑 程序已停止'))
         elif not config.program_stopped:
-            status_bar.config(text="✅ 程序运行中")
+            status_bar.config(text=tr('✅ 程序运行中'))
         else:
-            status_bar.config(text="🔲 程序已准备就绪")
+            status_bar.config(text=tr('🔲 程序已准备就绪'))
         root.after(1000, update_status_label)
 
     update_status_label()
@@ -3182,4 +3225,8 @@ def launch_config_window():
         refresh_ui()
     loading_first_config()
 
-    root.mainloop()
+    try:
+        root.mainloop()
+    finally:
+        logger.removeHandler(gui_handler)
+    return reopen

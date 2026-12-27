@@ -4,3 +4,5 @@ logs/
 __pycache__/
 dist/
 build/
+ui_language.json
+ui_language.tmp

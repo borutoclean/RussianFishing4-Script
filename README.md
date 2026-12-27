@@ -212,3 +212,7 @@ pyinstaller --clean main_gpu.spec
 禁止用于任何形式的商业行为，包括但不限于出售、收费脚本或嵌入付费服务。  
 如需商业授权，请联系作者获得书面许可。  
 详见项目[LICENSE](LICENSE) 文件。
+
+## Multilingual interface / Interface multilíngue
+
+[English / Português (Brasil)](README.i18n.md)
